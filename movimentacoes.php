@@ -1,0 +1,162 @@
+<?php
+require_once __DIR__ . '/inc/functions.php';
+
+require_login();
+
+$user = current_user();
+$canManage = user_can_manage_medicamentos($user);
+$medicamentos = load_medicamentos();
+$selectedId = (int)($_GET['medicamento_id'] ?? $_POST['medicamento_id'] ?? 0);
+$error = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_valid_csrf();
+
+    if (!$canManage) {
+        flash_set('error', 'Seu perfil nao tem permissao para registrar movimentacoes.');
+        redirect('movimentacoes.php');
+    }
+
+    try {
+        register_movimentacao($_POST, (int)$user['id']);
+        flash_set('success', 'Movimentacao registrada e estoque atualizado.');
+        redirect('movimentacoes.php?medicamento_id=' . (int)($_POST['medicamento_id'] ?? 0));
+    } catch (Throwable $exception) {
+        $error = $exception->getMessage();
+    }
+}
+
+$movimentacoes = load_movimentacoes($selectedId > 0 ? $selectedId : null, 120);
+$flash = flash_get();
+?>
+<?php $page_title = 'Entrada e saida | ' . APP_NAME; ?>
+<?php require __DIR__ . '/inc/head.php'; ?>
+<?php require __DIR__ . '/inc/topbar.php'; ?>
+
+<main id="main-content" role="main" class="page-wrap">
+    <div class="container">
+        <?php if ($flash): ?>
+            <div class="alert alert-<?= e($flash['type']) ?>" data-autohide><?= e($flash['message']) ?></div>
+        <?php endif; ?>
+
+        <?php if ($error): ?>
+            <div class="alert alert-error"><?= e($error) ?></div>
+        <?php endif; ?>
+
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <span class="section-eyebrow">Estoque inteligente</span>
+                    <h1>Historico de entrada e saida</h1>
+                    <p class="card-text">
+                        Registre consumo real da farmacia para alimentar a previsao de falta e as sugestoes de reposicao.
+                    </p>
+                </div>
+            </div>
+
+            <?php if ($canManage): ?>
+                <form method="post" class="form-grid movement-form">
+                    <?= csrf_field() ?>
+
+                    <label class="field">
+                        <span>Medicamento</span>
+                        <select name="medicamento_id" required>
+                            <option value="">Selecione</option>
+                            <?php foreach ($medicamentos as $medicamento): ?>
+                                <option value="<?= e($medicamento['id']) ?>" <?= $selectedId === (int)$medicamento['id'] ? 'selected' : '' ?>>
+                                    <?= e($medicamento['nome']) ?> - estoque <?= e($medicamento['estoque']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+
+                    <label class="field">
+                        <span>Tipo</span>
+                        <select name="tipo" required>
+                            <?php foreach (movimentacao_tipo_options() as $tipo): ?>
+                                <option value="<?= e($tipo) ?>"><?= e($tipo) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+
+                    <label class="field">
+                        <span>Quantidade</span>
+                        <input type="number" min="1" name="quantidade" required placeholder="Ex.: 10">
+                    </label>
+
+                    <label class="field">
+                        <span>Motivo</span>
+                        <input name="motivo" placeholder="Ex.: Reposicao, dispensacao, consumo">
+                    </label>
+
+                    <label class="field field-full">
+                        <span>Observacao</span>
+                        <textarea name="observacao" rows="3" placeholder="Detalhes internos da movimentacao"></textarea>
+                    </label>
+
+                    <div class="form-actions field-full">
+                        <button class="btn btn-primary" type="submit"><i class="fa-solid fa-right-left" aria-hidden="true"></i> Registrar movimentacao</button>
+                        <a class="btn btn-secondary" href="movimentacoes.php">Limpar filtro</a>
+                    </div>
+                </form>
+            <?php endif; ?>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <span class="section-eyebrow">Historico</span>
+                    <h2>Ultimas movimentacoes</h2>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Data</th>
+                            <th>Medicamento</th>
+                            <th>Tipo</th>
+                            <th>Quantidade</th>
+                            <th>Usuario</th>
+                            <th>Motivo</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php if (empty($movimentacoes)): ?>
+                        <tr>
+                            <td colspan="6">
+                                <div class="empty-state">
+                                    <strong>Nenhuma movimentacao registrada.</strong>
+                                    <p>Registre entradas e saidas para ativar previsoes baseadas em consumo.</p>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php else: ?>
+                        <?php foreach ($movimentacoes as $movimentacao): ?>
+                            <tr>
+                                <td><?= e(format_datetime_br($movimentacao['created_at'])) ?></td>
+                                <td>
+                                    <div class="table-title"><?= e($movimentacao['medicamento']) ?></div>
+                                    <?php if ($movimentacao['observacao']): ?>
+                                        <div class="table-subtitle"><?= e($movimentacao['observacao']) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <span class="badge <?= $movimentacao['tipo'] === 'SAIDA' ? 'badge-warning' : 'badge-success' ?>">
+                                        <?= e($movimentacao['tipo']) ?>
+                                    </span>
+                                </td>
+                                <td><?= e(abs((int)$movimentacao['quantidade'])) ?></td>
+                                <td><?= e($movimentacao['usuario']) ?></td>
+                                <td><?= e($movimentacao['motivo'] ?: '--') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</main>
+<?php require __DIR__ . '/inc/footer.php'; ?>
